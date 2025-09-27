@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 
 export interface CartItem {
-  id: string;
+  id: string; // Unique ID for the cart item itself
+  productId: string; // ID of the product from the database
   name: string;
   name_ar: string;
   price: number;
@@ -11,6 +12,7 @@ export interface CartItem {
   image?: string;
   // Shisha specific
   flavor?: string;
+  flavor_id?: string | null;
   shots?: number;
   rentalType?: 'hourly' | 'daily';
   hours?: number;

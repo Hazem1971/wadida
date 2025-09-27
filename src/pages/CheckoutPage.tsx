@@ -1,29 +1,86 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useCart } from '../contexts/CartContext';
+import { useCart, CartItem } from '../contexts/CartContext';
+import { useAuth } from '../contexts/AuthContext';
 import { motion } from 'framer-motion';
-import { Trash2, Plus, Minus, Coffee, Cigarette, ArrowRight } from 'lucide-react';
+import { Trash2, Plus, Minus, Coffee, Cigarette, ArrowRight, Loader } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
 const CheckoutPage: React.FC = () => {
   const { t, isRTL } = useLanguage();
   const { items, removeItem, updateQuantity, getTotalPrice, getShishaItems, getCafeItems, clearCart } = useCart();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'online'>('cash');
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const shishaItems = getShishaItems();
   const cafeItems = getCafeItems();
   const hasShisha = shishaItems.length > 0;
   const hasCafe = cafeItems.length > 0;
 
-  const handleConfirmBooking = () => {
+  const handleConfirmBooking = async () => {
     if (items.length === 0) {
       alert(isRTL ? 'السلة فارغة' : 'Cart is empty');
       return;
     }
 
-    // Here you would integrate with Supabase to create the order
-    alert(isRTL ? 'تم تأكيد الطلب بنجاح!' : 'Order confirmed successfully!');
-    clearCart();
+    if (!user) {
+      alert(isRTL ? 'يرجى تسجيل الدخول أولاً' : 'Please login first');
+      navigate('/login');
+      return;
+    }
+
+    setIsProcessing(true);
+
+    try {
+      // 1. Create an order
+      const { data: orderData, error: orderError } = await supabase
+        .from('orders')
+        .insert({
+          user_id: user.id,
+          total_price: getTotalPrice(),
+          payment_method: paymentMethod,
+          status: 'confirmed'
+        })
+        .select()
+        .single();
+
+      if (orderError) throw orderError;
+
+      // 2. Create order items
+      const orderItemsToInsert = items.map((item: CartItem) => ({
+        order_id: orderData.id,
+        product_id: item.productId,
+        quantity: item.quantity,
+        price_at_purchase: item.price,
+        // Shisha specific details
+        flavor_id: item.flavor_id || null,
+        shots: item.shots || null,
+        rental_type: item.rentalType || null,
+        rental_duration: item.hours || null,
+        rental_datetime: item.date?.toISOString() || null,
+      }));
+
+      const { error: itemsError } = await supabase
+        .from('order_items')
+        .insert(orderItemsToInsert);
+
+      if (itemsError) throw itemsError;
+
+      // 3. Success
+      alert(isRTL ? 'تم تأكيد الطلب بنجاح!' : 'Order confirmed successfully!');
+      clearCart();
+      navigate('/dashboard');
+
+    } catch (error: any) {
+      console.error('Error creating order:', error);
+      alert(`${isRTL ? 'حدث خطأ أثناء تأكيد الطلب:' : 'Error confirming order:'} ${error.message}`);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   if (items.length === 0) {
@@ -196,7 +253,6 @@ const CheckoutPage: React.FC = () => {
                   {t('orderSummary')}
                 </h2>
 
-                {/* Subtotals */}
                 <div className="space-y-3 mb-6">
                   {hasShisha && (
                     <div className="flex justify-between">
@@ -230,7 +286,6 @@ const CheckoutPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Payment Method */}
                 <div className="mb-6">
                   <h3 className="text-lg font-semibold text-gray-900 mb-4">
                     {t('paymentMethod')}
@@ -264,9 +319,10 @@ const CheckoutPage: React.FC = () => {
 
                 <button
                   onClick={handleConfirmBooking}
-                  className="w-full bg-primary-600 text-white py-4 rounded-lg hover:bg-primary-700 transition-colors duration-200 font-semibold text-lg"
+                  disabled={isProcessing}
+                  className="w-full bg-primary-600 text-white py-4 rounded-lg hover:bg-primary-700 transition-colors duration-200 font-semibold text-lg flex items-center justify-center disabled:bg-gray-400"
                 >
-                  {t('confirmBooking')}
+                  {isProcessing ? <Loader className="w-6 h-6 animate-spin" /> : t('confirmBooking')}
                 </button>
               </motion.div>
             </div>

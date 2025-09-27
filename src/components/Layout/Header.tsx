@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
-import { Globe, ShoppingCart, User, LogOut, Menu, X } from 'lucide-react';
+import { Globe, ShoppingCart, User, LogOut, Menu, X, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const Header: React.FC = () => {
@@ -19,8 +19,13 @@ const Header: React.FC = () => {
 
   const navItems = [
     { key: 'home', path: '/' },
-    { key: 'shisha', path: '/shisha' },
+    { key: 'aboutUs', path: '/about' },
     { key: 'cafe', path: '/cafe' },
+    { key: 'shisha', path: '/shisha' },
+    { key: 'packages', path: '/packages' },
+    { key: 'flavors', path: '/flavors' },
+    { key: 'membership', path: '/membership' },
+    { key: 'contact', path: '/contact' },
   ];
 
   const isActive = (path: string) => location.pathname === path;
@@ -40,7 +45,7 @@ const Header: React.FC = () => {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center space-x-8">
+          <nav className="hidden lg:flex items-center space-x-6">
             {navItems.map(item => (
               <Link
                 key={item.key}
@@ -57,7 +62,7 @@ const Header: React.FC = () => {
           </nav>
 
           {/* Desktop Actions */}
-          <div className="hidden md:flex items-center space-x-4">
+          <div className="hidden lg:flex items-center space-x-4">
             {/* Language Toggle */}
             <button
               onClick={toggleLanguage}
@@ -79,6 +84,17 @@ const Header: React.FC = () => {
                 </span>
               )}
             </Link>
+
+            {/* Admin Link */}
+            {user && user.role === 'admin' && (
+              <Link
+                to="/admin"
+                className="p-2 rounded-md text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors duration-200"
+                title={t('adminPanel')}
+              >
+                <Shield className="w-5 h-5" />
+              </Link>
+            )}
 
             {/* User Menu */}
             {user ? (
@@ -117,7 +133,7 @@ const Header: React.FC = () => {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setIsMenuOpen(!isMenuOpen)}
-            className="md:hidden p-2 rounded-md text-gray-600 hover:text-primary-600 hover:bg-primary-50"
+            className="lg:hidden p-2 rounded-md text-gray-600 hover:text-primary-600 hover:bg-primary-50"
           >
             {isMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
@@ -130,7 +146,7 @@ const Header: React.FC = () => {
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="md:hidden border-t border-gray-200"
+              className="lg:hidden border-t border-gray-200"
             >
               <div className="py-4 space-y-2">
                 {navItems.map(item => (
@@ -148,6 +164,17 @@ const Header: React.FC = () => {
                   </Link>
                 ))}
                 
+                {user && user.role === 'admin' && (
+                  <Link
+                    to="/admin"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="flex items-center space-x-2 px-3 py-2 rounded-md text-blue-600 hover:bg-blue-50"
+                  >
+                    <Shield className="w-5 h-5" />
+                    <span>{t('adminPanel')}</span>
+                  </Link>
+                )}
+
                 <div className="flex items-center justify-between pt-4 border-t border-gray-200">
                   <button
                     onClick={toggleLanguage}

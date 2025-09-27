@@ -1,55 +1,94 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { motion } from 'framer-motion';
-import { Calendar, Clock, Package, User, History, Settings } from 'lucide-react';
+import { Calendar, Clock, Package, User, History, Settings, Loader } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { Database } from '../types/supabase';
+import { format } from 'date-fns';
+
+type Order = Database['public']['Tables']['orders']['Row'] & {
+  order_items: (Database['public']['Tables']['order_items']['Row'] & {
+    products: Database['public']['Tables']['products']['Row'] | null;
+  })[];
+};
 
 const DashboardPage: React.FC = () => {
   const { t, isRTL } = useLanguage();
-  const { user } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
+  
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const mockBookings = [
-    {
-      id: '1',
-      type: 'shisha',
-      item: isRTL ? 'شيشة تقليدية' : 'Traditional Shisha',
-      flavor: isRTL ? 'تفاحتين' : 'Double Apple',
-      date: '2025-01-15',
-      time: '19:00',
-      status: 'confirmed',
-      total: 450
-    },
-    {
-      id: '2',
-      type: 'cafe',
-      item: isRTL ? 'آيس لاتيه' : 'Iced Latte',
-      quantity: 2,
-      date: '2025-01-14',
-      status: 'delivered',
-      total: 90
+  useEffect(() => {
+    const fetchOrders = async () => {
+      if (!user) return;
+
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const { data, error: fetchError } = await supabase
+          .from('orders')
+          .select(`
+            *,
+            order_items (
+              *,
+              products (
+                name_en,
+                name_ar
+              )
+            )
+          `)
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false });
+
+        if (fetchError) throw fetchError;
+        setOrders(data as Order[]);
+      } catch (err: any) {
+        setError(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    if (user) {
+      fetchOrders();
     }
-  ];
+  }, [user]);
+
+  const totalSpent = orders.reduce((acc, order) => acc + (order.total_price || 0), 0);
+  const activeBookings = orders.filter(o => o.status === 'confirmed').length;
 
   const stats = [
     {
       title: isRTL ? 'الطلبات الكلية' : 'Total Orders',
-      value: '24',
+      value: orders.length,
       icon: Package,
       color: 'text-blue-600'
     },
     {
       title: isRTL ? 'الحجوزات النشطة' : 'Active Bookings',
-      value: '2',
+      value: activeBookings,
       icon: Calendar,
       color: 'text-green-600'
     },
     {
       title: isRTL ? 'المبلغ المنفق' : 'Total Spent',
-      value: '2,450 ' + t('currency'),
+      value: `${totalSpent.toFixed(2)} ${t('currency')}`,
       icon: History,
       color: 'text-yellow-600'
     }
   ];
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader className="w-12 h-12 animate-spin text-primary-600" />
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -71,7 +110,7 @@ const DashboardPage: React.FC = () => {
           className="mb-8"
         >
           <h1 className="text-4xl font-bold text-gray-900 mb-2">
-            {isRTL ? `مرحباً، ${user.name}` : `Welcome, ${user.name}`}
+            {isRTL ? `مرحباً، ${user.full_name}` : `Welcome, ${user.full_name}`}
           </h1>
           <p className="text-xl text-gray-600">
             {t('dashboard')}
@@ -117,54 +156,54 @@ const DashboardPage: React.FC = () => {
                 {isRTL ? 'الطلبات الأخيرة' : 'Recent Orders'}
               </h2>
 
-              <div className="space-y-4">
-                {mockBookings.map(booking => (
-                  <div key={booking.id} className="border border-gray-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-lg font-semibold text-gray-900">
-                        {booking.item}
-                      </h3>
-                      <span className={`px-3 py-1 rounded-full text-sm ${
-                        booking.status === 'confirmed' 
-                          ? 'bg-yellow-100 text-yellow-800'
-                          : 'bg-green-100 text-green-800'
-                      }`}>
-                        {booking.status === 'confirmed' 
-                          ? (isRTL ? 'مؤكد' : 'Confirmed')
-                          : (isRTL ? 'تم التسليم' : 'Delivered')
-                        }
-                      </span>
-                    </div>
-                    
-                    <div className="text-sm text-gray-600 space-y-1">
-                      {booking.type === 'shisha' && booking.flavor && (
-                        <p>{isRTL ? 'النكهة:' : 'Flavor:'} {booking.flavor}</p>
-                      )}
-                      {booking.quantity && (
-                        <p>{isRTL ? 'الكمية:' : 'Quantity:'} {booking.quantity}</p>
-                      )}
-                      <div className="flex items-center space-x-4">
-                        <div className="flex items-center">
-                          <Calendar className="w-4 h-4 mr-1" />
-                          {booking.date}
-                        </div>
-                        {booking.time && (
-                          <div className="flex items-center">
-                            <Clock className="w-4 h-4 mr-1" />
-                            {booking.time}
+              {isLoading ? (
+                <div className="flex justify-center py-10">
+                  <Loader className="w-8 h-8 animate-spin text-primary-600" />
+                </div>
+              ) : error ? (
+                <div className="text-red-500">{t('error')}: {error}</div>
+              ) : orders.length === 0 ? (
+                <p className="text-gray-600">{isRTL ? 'لا توجد طلبات بعد.' : 'No orders yet.'}</p>
+              ) : (
+                <div className="space-y-4">
+                  {orders.map(order => (
+                    <div key={order.id} className="border border-gray-200 rounded-lg p-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className="text-lg font-semibold text-gray-900">
+                          {isRTL ? 'طلب رقم' : 'Order'} #{order.id.substring(0, 8)}
+                        </h3>
+                        <span className={`px-3 py-1 rounded-full text-sm capitalize ${
+                          order.status === 'confirmed' ? 'bg-yellow-100 text-yellow-800'
+                          : order.status === 'delivered' ? 'bg-green-100 text-green-800'
+                          : 'bg-gray-100 text-gray-800'
+                        }`}>
+                          {order.status}
+                        </span>
+                      </div>
+                      
+                      <div className="text-sm text-gray-600 space-y-2 my-2">
+                        {order.order_items.map(item => (
+                          <div key={item.id} className="flex justify-between">
+                            <span>{isRTL ? item.products?.name_ar : item.products?.name_en} x {item.quantity}</span>
+                            <span>{item.price_at_purchase * item.quantity} {t('currency')}</span>
                           </div>
-                        )}
+                        ))}
+                      </div>
+
+                      <div className="flex items-center text-sm text-gray-600">
+                        <Calendar className="w-4 h-4 mr-1" />
+                        {format(new Date(order.created_at!), 'PPP')}
+                      </div>
+                      
+                      <div className="mt-3 pt-3 border-t border-gray-100">
+                        <p className="text-lg font-bold text-primary-600">
+                          {t('total')}: {order.total_price} {t('currency')}
+                        </p>
                       </div>
                     </div>
-                    
-                    <div className="mt-3 pt-3 border-t border-gray-100">
-                      <p className="text-lg font-bold text-primary-600">
-                        {booking.total} {t('currency')}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </motion.div>
           </div>
 
@@ -184,7 +223,7 @@ const DashboardPage: React.FC = () => {
                 <div className="w-20 h-20 bg-gradient-to-r from-primary-500 to-gold-500 rounded-full flex items-center justify-center mx-auto mb-4">
                   <User className="w-10 h-10 text-white" />
                 </div>
-                <h3 className="text-xl font-semibold text-gray-900">{user.name}</h3>
+                <h3 className="text-xl font-semibold text-gray-900">{user.full_name}</h3>
                 <p className="text-gray-600">{user.email}</p>
               </div>
 
@@ -199,8 +238,8 @@ const DashboardPage: React.FC = () => {
                   <span className="text-gray-600">
                     {isRTL ? 'نوع الحساب' : 'Account Type'}
                   </span>
-                  <span className="font-medium">
-                    {user.role === 'admin' ? (isRTL ? 'إداري' : 'Admin') : (isRTL ? 'عضو' : 'Member')}
+                  <span className="font-medium capitalize">
+                    {user.role}
                   </span>
                 </div>
               </div>

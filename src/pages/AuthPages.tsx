@@ -4,10 +4,15 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { motion } from 'framer-motion';
 import { Mail, Lock, User, Phone, Eye, EyeOff } from 'lucide-react';
+import { Provider } from '@supabase/supabase-js';
+
+// Simple SVG icons for brands
+const GoogleIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-1.5c-.83 0-1.5.67-1.5 1.5V12h3l-.5 3h-2.5v6.95A10.02 10.02 0 0 0 22 12z"/></svg>;
+const FacebookIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>;
 
 export const LoginPage: React.FC = () => {
   const { t, isRTL } = useLanguage();
-  const { login, isLoading } = useAuth();
+  const { login, signInWithProvider, isLoading } = useAuth();
   const navigate = useNavigate();
   
   const [formData, setFormData] = useState({
@@ -21,12 +26,22 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setError('');
     
-    try {
-      await login(formData.email, formData.password);
-      navigate('/');
-    } catch (err) {
-      setError(isRTL ? 'فشل تسجيل الدخول' : 'Login failed');
+    const { error: authError } = await login({ email: formData.email, password: formData.password });
+
+    if (authError) {
+      setError(authError.message);
+    } else {
+      navigate('/dashboard');
     }
+  };
+
+  const handleOAuthLogin = async (provider: Provider) => {
+    setError('');
+    const { error: authError } = await signInWithProvider(provider);
+    if (authError) {
+      setError(authError.message);
+    }
+    // On success, Supabase will handle the redirect
   };
 
   return (
@@ -106,6 +121,36 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
+        <div className="relative my-6">
+          <div className="absolute inset-0 flex items-center">
+            <div className="w-full border-t border-gray-300" />
+          </div>
+          <div className="relative flex justify-center text-sm">
+            <span className="bg-white px-2 text-gray-500">{isRTL ? 'أو المتابعة باستخدام' : 'Or continue with'}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => handleOAuthLogin('google')}
+            disabled={isLoading}
+            className="flex items-center justify-center w-full py-3 px-4 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            <GoogleIcon />
+            <span className="ml-2">Google</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOAuthLogin('facebook')}
+            disabled={isLoading}
+            className="flex items-center justify-center w-full py-3 px-4 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            <FacebookIcon />
+            <span className="ml-2">Facebook</span>
+          </button>
+        </div>
+
         <div className="mt-6 text-center">
           <p className="text-gray-600">
             {isRTL ? 'ليس لديك حساب؟' : "Don't have an account?"}
@@ -124,8 +169,7 @@ export const LoginPage: React.FC = () => {
 
 export const SignupPage: React.FC = () => {
   const { t, isRTL } = useLanguage();
-  const { signup, isLoading } = useAuth();
-  const navigate = useNavigate();
+  const { signup, signInWithProvider, isLoading } = useAuth();
   
   const [formData, setFormData] = useState({
     name: '',
@@ -136,26 +180,39 @@ export const SignupPage: React.FC = () => {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setMessage('');
     
     if (formData.password !== formData.confirmPassword) {
       setError(isRTL ? 'كلمات المرور غير متطابقة' : 'Passwords do not match');
       return;
     }
 
-    try {
-      await signup({
-        name: formData.name,
-        email: formData.email,
+    const { error: authError } = await signup({
+      email: formData.email,
+      password: formData.password,
+      data: {
+        full_name: formData.name,
         phone: formData.phone,
-        password: formData.password
-      });
-      navigate('/');
-    } catch (err) {
-      setError(isRTL ? 'فشل إنشاء الحساب' : 'Signup failed');
+      }
+    });
+
+    if (authError) {
+      setError(authError.message);
+    } else {
+      setMessage(isRTL ? 'تم إنشاء الحساب بنجاح! يرجى التحقق من بريدك الإلكتروني لتفعيل الحساب.' : 'Account created! Please check your email to verify.');
+    }
+  };
+
+  const handleOAuthLogin = async (provider: Provider) => {
+    setError('');
+    const { error: authError } = await signInWithProvider(provider);
+    if (authError) {
+      setError(authError.message);
     }
   };
 
@@ -182,6 +239,11 @@ export const SignupPage: React.FC = () => {
         {error && (
           <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-lg mb-6">
             {error}
+          </div>
+        )}
+        {message && (
+          <div className="bg-green-50 border border-green-200 text-green-600 px-4 py-3 rounded-lg mb-6">
+            {message}
           </div>
         )}
 
@@ -286,6 +348,36 @@ export const SignupPage: React.FC = () => {
             {isLoading ? t('loading') : t('signup')}
           </button>
         </form>
+
+        <div className="relative my-6">
+          <div className="absolute inset-0 flex items-center">
+            <div className="w-full border-t border-gray-300" />
+          </div>
+          <div className="relative flex justify-center text-sm">
+            <span className="bg-white px-2 text-gray-500">{isRTL ? 'أو المتابعة باستخدام' : 'Or continue with'}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => handleOAuthLogin('google')}
+            disabled={isLoading}
+            className="flex items-center justify-center w-full py-3 px-4 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            <GoogleIcon />
+            <span className="ml-2">Google</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOAuthLogin('facebook')}
+            disabled={isLoading}
+            className="flex items-center justify-center w-full py-3 px-4 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            <FacebookIcon />
+            <span className="ml-2">Facebook</span>
+          </button>
+        </div>
 
         <div className="mt-6 text-center">
           <p className="text-gray-600">

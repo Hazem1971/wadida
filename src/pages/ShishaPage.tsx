@@ -1,28 +1,24 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCart } from '../contexts/CartContext';
 import { motion } from 'framer-motion';
-import { Calendar, Clock, Plus, Minus } from 'lucide-react';
+import { Calendar, Clock, Plus, Minus, Loader } from 'lucide-react';
 import DatePicker from 'react-datepicker';
 import "react-datepicker/dist/react-datepicker.css";
+import { supabase } from '../lib/supabase';
+import { Database } from '../types/supabase';
 
-interface ShishaType {
-  id: string;
-  name: string;
-  name_ar: string;
-  image: string;
-  basePrice: number;
-}
-
-interface Flavor {
-  id: string;
-  name: string;
-  name_ar: string;
-}
+type ShishaType = Database['public']['Tables']['products']['Row'];
+type Flavor = Database['public']['Tables']['flavors']['Row'];
 
 const ShishaPage: React.FC = () => {
   const { t, isRTL } = useLanguage();
   const { addItem } = useCart();
+
+  const [shishaTypes, setShishaTypes] = useState<ShishaType[]>([]);
+  const [flavors, setFlavors] = useState<Flavor[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [selectedShisha, setSelectedShisha] = useState<ShishaType | null>(null);
   const [selectedFlavor, setSelectedFlavor] = useState<Flavor | null>(null);
@@ -32,40 +28,34 @@ const ShishaPage: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [selectedTime, setSelectedTime] = useState('');
 
-  const shishaTypes: ShishaType[] = [
-    {
-      id: '1',
-      name: 'Traditional Shisha',
-      name_ar: 'شيشة تقليدية',
-      image: 'https://img-wrapper.vercel.app/image?url=https://placehold.co/300x300/8B5A3C/FFFFFF?text=Traditional',
-      basePrice: 150
-    },
-    {
-      id: '2',
-      name: 'Premium Glass',
-      name_ar: 'شيشة زجاجية مميزة',
-      image: 'https://img-wrapper.vercel.app/image?url=https://placehold.co/300x300/6366F1/FFFFFF?text=Premium',
-      basePrice: 200
-    },
-    {
-      id: '3',
-      name: 'Modern Electric',
-      name_ar: 'شيشة كهربائية حديثة',
-      image: 'https://img-wrapper.vercel.app/image?url=https://placehold.co/300x300/059669/FFFFFF?text=Electric',
-      basePrice: 250
-    }
-  ];
+  useEffect(() => {
+    const fetchData = async () => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const { data: shishaData, error: shishaError } = await supabase
+          .from('products')
+          .select('*')
+          .eq('type', 'shisha');
 
-  const flavors: Flavor[] = [
-    { id: '1', name: 'Double Apple', name_ar: 'تفاحتين' },
-    { id: '2', name: 'Grape', name_ar: 'عنب' },
-    { id: '3', name: 'Mint', name_ar: 'نعناع' },
-    { id: '4', name: 'Lemon', name_ar: 'ليمون' },
-    { id: '5', name: 'Orange', name_ar: 'برتقال' },
-    { id: '6', name: 'Mixed Fruit', name_ar: 'فواكه مشكلة' },
-    { id: '7', name: 'Rose', name_ar: 'ورد' },
-    { id: '8', name: 'Vanilla', name_ar: 'فانيليا' }
-  ];
+        if (shishaError) throw shishaError;
+        setShishaTypes(shishaData);
+
+        const { data: flavorData, error: flavorError } = await supabase
+          .from('flavors')
+          .select('*');
+
+        if (flavorError) throw flavorError;
+        setFlavors(flavorData);
+
+      } catch (err: any) {
+        setError(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
 
   const timeSlots = [
     '10:00', '11:00', '12:00', '13:00', '14:00', '15:00',
@@ -75,7 +65,7 @@ const ShishaPage: React.FC = () => {
   const calculateTotal = () => {
     if (!selectedShisha) return 0;
     const shotPrice = 150;
-    const baseTotal = selectedShisha.basePrice + (shots * shotPrice);
+    const baseTotal = selectedShisha.price + (shots * shotPrice);
     
     if (rentalType === 'hourly') {
       return baseTotal * hours;
@@ -90,20 +80,39 @@ const ShishaPage: React.FC = () => {
     }
 
     addItem({
-      name: selectedShisha.name,
+      productId: selectedShisha.id,
+      name: selectedShisha.name_en,
       name_ar: selectedShisha.name_ar,
       price: calculateTotal(),
       quantity: 1,
       type: 'shisha',
-      flavor: isRTL ? selectedFlavor.name_ar : selectedFlavor.name,
+      image: selectedShisha.image_url || '',
+      flavor: isRTL ? selectedFlavor.name_ar : selectedFlavor.name_en,
+      flavor_id: selectedFlavor.id,
       shots,
       rentalType,
       hours: rentalType === 'hourly' ? hours : undefined,
-      date: selectedDate
+      date: new Date(`${selectedDate.toDateString()} ${selectedTime}`)
     });
 
     alert(isRTL ? 'تم إضافة الشيشة للسلة' : 'Shisha added to cart');
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader className="w-12 h-12 animate-spin text-primary-600" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-red-500">
+        <p>{t('error')}: {error}</p>
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen bg-gray-50 py-8 ${isRTL ? 'font-cairo' : 'font-inter'}`}>
@@ -148,15 +157,15 @@ const ShishaPage: React.FC = () => {
                   }`}
                 >
                   <img
-                    src={shisha.image}
-                    alt={shisha.name}
+                    src={shisha.image_url || ''}
+                    alt={shisha.name_en}
                     className="w-full h-48 object-cover rounded-lg mb-4"
                   />
                   <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                    {isRTL ? shisha.name_ar : shisha.name}
+                    {isRTL ? shisha.name_ar : shisha.name_en}
                   </h3>
                   <p className="text-xl font-bold text-primary-600">
-                    {shisha.basePrice} {t('currency')}
+                    {shisha.price} {t('currency')}
                   </p>
                 </div>
               ))}
@@ -185,7 +194,7 @@ const ShishaPage: React.FC = () => {
                         : 'border-gray-200 hover:border-primary-300 text-gray-700'
                     }`}
                   >
-                    {isRTL ? flavor.name_ar : flavor.name}
+                    {isRTL ? flavor.name_ar : flavor.name_en}
                   </button>
                 ))}
               </div>
@@ -333,7 +342,7 @@ const ShishaPage: React.FC = () => {
                     {t('total')}
                   </h3>
                   <div className="space-y-1 text-gray-600">
-                    <p>{t('basePrice')}: {selectedShisha.basePrice} {t('currency')}</p>
+                    <p>{t('basePrice')}: {selectedShisha.price} {t('currency')}</p>
                     <p>{shots} shots × 150 {t('currency')} = {shots * 150} {t('currency')}</p>
                     {rentalType === 'hourly' && <p>× {hours} hours</p>}
                   </div>

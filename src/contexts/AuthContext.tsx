@@ -1,18 +1,17 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
+import { supabase } from '../lib/supabase';
+import { AuthError, Session, User as SupabaseUser, Provider } from '@supabase/supabase-js';
+import { Database } from '../types/supabase';
 
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  role: 'user' | 'admin';
-}
+type Profile = Database['public']['Tables']['profiles']['Row'];
+export type AppUser = SupabaseUser & Profile;
 
 interface AuthContextType {
-  user: User | null;
-  login: (email: string, password: string) => Promise<void>;
-  signup: (userData: Omit<User, 'id' | 'role'> & { password: string }) => Promise<void>;
-  logout: () => void;
+  user: AppUser | null;
+  login: (credentials: { email: string, password: string }) => Promise<{ error: AuthError | null }>;
+  signup: (credentials: { email: string, password: string, data: { full_name: string, phone: string } }) => Promise<{ error: AuthError | null }>;
+  logout: () => Promise<{ error: AuthError | null }>;
+  signInWithProvider: (provider: Provider) => Promise<{ error: AuthError | null }>;
   isLoading: boolean;
 }
 
@@ -31,69 +30,97 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [user, setUser] = useState<AppUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const login = async (email: string, password: string) => {
-    setIsLoading(true);
-    try {
-      // Simulate API call - replace with actual Supabase auth
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const mockUser: User = {
-        id: '1',
-        name: 'John Doe',
-        email,
-        phone: '+201234567890',
-        role: 'user'
-      };
-      
-      setUser(mockUser);
-      localStorage.setItem('user', JSON.stringify(mockUser));
-    } catch (error) {
-      throw new Error('Login failed');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    const getSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        await fetchAndSetUser(session);
+      } else {
+        setIsLoading(false);
+      }
+    };
 
-  const signup = async (userData: Omit<User, 'id' | 'role'> & { password: string }) => {
-    setIsLoading(true);
-    try {
-      // Simulate API call - replace with actual Supabase auth
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const newUser: User = {
-        id: Date.now().toString(),
-        name: userData.name,
-        email: userData.email,
-        phone: userData.phone,
-        role: 'user'
-      };
-      
-      setUser(newUser);
-      localStorage.setItem('user', JSON.stringify(newUser));
-    } catch (error) {
-      throw new Error('Signup failed');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    getSession();
 
-  const logout = () => {
-    setUser(null);
-    localStorage.removeItem('user');
-  };
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (session) {
+        await fetchAndSetUser(session);
+      } else {
+        setUser(null);
+        setIsLoading(false);
+      }
+    });
 
-  React.useEffect(() => {
-    const savedUser = localStorage.getItem('user');
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
-    }
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, []);
 
+  const fetchAndSetUser = async (session: Session) => {
+    setIsLoading(true);
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', session.user.id)
+      .single();
+
+    if (error) {
+      console.error('Error fetching profile:', error);
+      setUser(null);
+    } else if (profile) {
+      setUser({ ...session.user, ...profile });
+    }
+    setIsLoading(false);
+  };
+
+  const login = async ({ email, password }: { email: string, password: string }) => {
+    setIsLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setIsLoading(false);
+    return { error };
+  };
+
+  const signup = async ({ email, password, data }: { email: string, password: string, data: { full_name: string, phone: string } }) => {
+    setIsLoading(true);
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: data.full_name,
+          phone: data.phone,
+        },
+        emailRedirectTo: `${window.location.origin}/dashboard`
+      }
+    });
+    setIsLoading(false);
+    return { error };
+  };
+
+  const logout = async () => {
+    setIsLoading(true);
+    const { error } = await supabase.auth.signOut();
+    setIsLoading(false);
+    return { error };
+  };
+
+  const signInWithProvider = async (provider: Provider) => {
+    setIsLoading(true);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${window.location.origin}/dashboard`,
+      },
+    });
+    setIsLoading(false);
+    return { error };
+  };
+
   return (
-    <AuthContext.Provider value={{ user, login, signup, logout, isLoading }}>
+    <AuthContext.Provider value={{ user, login, signup, logout, signInWithProvider, isLoading }}>
       {children}
     </AuthContext.Provider>
   );
